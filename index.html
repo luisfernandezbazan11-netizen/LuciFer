@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Semáforo de Oradores V2</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Arial,sans-serif;background:#101114;color:#fff}
+body{min-height:100vh}.hidden{display:none!important}
+.wrap{min-height:100vh;padding:20px;display:flex;align-items:center;justify-content:center}
+.card{width:min(520px,100%);background:#1b1d21;border-radius:24px;padding:24px;box-shadow:0 12px 40px #0008}
+h1{text-align:center;margin:0 0 8px;font-size:29px}.sub{text-align:center;color:#aaa;margin-bottom:22px}
+label{display:block;color:#bbb;font-size:14px;margin:12px 0 6px}
+input{width:100%;padding:15px;border:1px solid #444;background:#101114;color:#fff;border-radius:12px;font-size:18px}
+button{width:100%;padding:18px;border:0;border-radius:15px;margin-top:10px;font-size:20px;font-weight:800;color:#fff}
+.primary{background:#365cff}.green{background:#168544}.yellow{background:#c89400}.red{background:#c62828}.dark{background:#34373d}
+.code{font-size:38px;letter-spacing:8px;text-align:center;font-weight:900;background:#101114;padding:16px;border-radius:14px;margin:14px 0}
+.status{text-align:center;color:#bbb;margin-top:14px;min-height:22px}.ok{color:#5be28a}.err{color:#ff7777}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center}
+#stage .emoji{font-size:clamp(100px,22vw,240px);line-height:1}
+#stage .msg{font-size:clamp(36px,8vw,92px);font-weight:900}
+#stage .small{position:absolute;bottom:15px;font-size:13px;opacity:.45}
+body.green{background:#168544}body.yellow{background:#c89400}body.red{background:#c62828}
+body.stageMode .normal{display:none}body.stageMode #stage{display:flex}
+body:not(.stageMode) #stage{display:none}
+</style>
+</head>
+<body>
+<div class="wrap normal">
+  <div class="card">
+    <h1>🎙️ Semáforo de Oradores</h1>
+    <div class="sub">Versión 2 · control remoto entre celulares</div>
+
+    <div id="home">
+      <button class="primary" onclick="createControl()">📱 SOY EL CONTROL</button>
+      <button class="dark" onclick="showJoin()">📺 SOY EL ESTRADO</button>
+      <div class="status" id="homeStatus"></div>
+    </div>
+
+    <div id="control" class="hidden">
+      <div>Comparte este código con el celular del estrado:</div>
+      <div class="code" id="myCode">------</div>
+      <div class="status" id="connStatus">Esperando al estrado…</div>
+      <button class="green" onclick="sendColor('green')">🟢 VERDE — SIGA</button>
+      <button class="yellow" onclick="sendColor('yellow')">🟡 AMARILLO — VAYA TERMINANDO</button>
+      <button class="red" onclick="sendColor('red')">🔴 ROJO — TIEMPO TERMINADO</button>
+      <button class="dark" onclick="location.reload()">↺ Nueva conexión</button>
+    </div>
+
+    <div id="join" class="hidden">
+      <label>Código que aparece en el celular del control</label>
+      <input id="codeInput" maxlength="8" inputmode="text" placeholder="Ej.: AB12CD">
+      <button class="primary" onclick="joinStage()">🔗 CONECTAR</button>
+      <button class="dark" onclick="location.reload()">← Volver</button>
+      <div class="status" id="joinStatus"></div>
+    </div>
+  </div>
+</div>
+
+<div id="stage">
+  <div class="emoji" id="emoji">🟢</div>
+  <div class="msg" id="msg">SIGA</div>
+  <div class="small">Semáforo de oradores</div>
+</div>
+
+<script>
+let peer=null, conn=null, role=null;
+const colors={
+ green:{emoji:'🟢',msg:'SIGA'},
+ yellow:{emoji:'🟡',msg:'VAYA TERMINANDO'},
+ red:{emoji:'🔴',msg:'TIEMPO TERMINADO'}
+};
+
+function setStage(color){
+ const x=colors[color]||colors.green;
+ document.body.classList.remove('green','yellow','red');
+ document.body.classList.add(color);
+ document.getElementById('emoji').textContent=x.emoji;
+ document.getElementById('msg').textContent=x.msg;
+}
+
+function randomCode(){
+ return Math.random().toString(36).slice(2,8).toUpperCase();
+}
+
+function createControl(){
+ role='control';
+ document.getElementById('home').classList.add('hidden');
+ document.getElementById('control').classList.remove('hidden');
+ const code=randomCode();
+ peer=new Peer('orador-'+code,{debug:0});
+ peer.on('open',id=>{
+   document.getElementById('myCode').textContent=code;
+   document.getElementById('connStatus').textContent='Esperando al celular del estrado…';
+ });
+ peer.on('connection',c=>{
+   conn=c;
+   conn.on('open',()=>document.getElementById('connStatus').innerHTML='<span class="ok">● Estrado conectado</span>');
+   conn.on('close',()=>document.getElementById('connStatus').textContent='Estrado desconectado');
+   conn.on('error',e=>document.getElementById('connStatus').textContent='Error de conexión');
+ });
+ peer.on('error',e=>document.getElementById('connStatus').textContent='No se pudo crear la conexión. Comprueba Internet.');
+}
+
+function showJoin(){
+ document.getElementById('home').classList.add('hidden');
+ document.getElementById('join').classList.remove('hidden');
+}
+
+function joinStage(){
+ role='stage';
+ const code=document.getElementById('codeInput').value.trim().toUpperCase();
+ if(code.length<4){document.getElementById('joinStatus').textContent='Escribe el código.';return;}
+ document.getElementById('joinStatus').textContent='Conectando…';
+ peer=new Peer({debug:0});
+ peer.on('open',()=> {
+   conn=peer.connect('orador-'+code,{reliable:true});
+   conn.on('open',()=>{
+     document.getElementById('joinStatus').innerHTML='<span class="ok">● Conectado. Abriendo pantalla…</span>';
+     document.body.classList.add('stageMode');
+     if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+   });
+   conn.on('data',data=>{if(data&&data.type==='color')setStage(data.color);});
+   conn.on('close',()=>document.getElementById('joinStatus').textContent='Conexión perdida');
+   conn.on('error',()=>document.getElementById('joinStatus').textContent='Error de conexión');
+ });
+ peer.on('error',e=>document.getElementById('joinStatus').textContent='No se pudo conectar. Revisa el código y el Internet.');
+}
+
+function sendColor(color){
+ setStage(color);
+ if(conn && conn.open) conn.send({type:'color',color});
+ else document.getElementById('connStatus').textContent='⚠️ El estrado todavía no está conectado.';
+}
+
+setStage('green');
+</script>
+</body>
+</html>
